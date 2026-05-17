@@ -21,12 +21,12 @@ spark_district_collection = db["spark_district_consumption"]
 spark_alerts_collection = db["spark_alerts"]
 spark_cycle_collection = db["spark_cycle_metadata"]
 
-weather_collection = db["weather_data"]
-rss_collection = db["rss_industrial_news"]
+ml_metrics_collection = db["ml_model_metrics"]
+ml_predictions_collection = db["ml_predictions"]
+ml_comparisons_collection = db["ml_prediction_comparisons"]
 
-data_quality_collection = db["data_quality_reports"]
-data_quality_alerts_collection = db["data_quality_alerts"]
-bias_collection = db["data_quality_bias_reports"]
+nlp_reports_collection = db["nlp_reports"]
+nlp_metrics_collection = db["nlp_model_metrics"]
 
 
 # ============================================================
@@ -44,7 +44,7 @@ st.title("⚡ Tetouan Smart Energy Dashboard - Spark Streaming")
 st.markdown(
     """
     Dashboard alimenté par **Spark Structured Streaming**.  
-    Pipeline principal : Smart Meters → Kafka → Spark → MongoDB → Dashboard.
+    Pipeline principal : Smart Meters → Kafka → Spark → MongoDB → Analytics → Dashboard.
     """
 )
 
@@ -78,7 +78,7 @@ def load_spark_district_data():
         spark_district_collection
         .find()
         .sort("processed_at", -1)
-        .limit(2000)
+        .limit(1500)
     )
 
     if not data:
@@ -104,7 +104,7 @@ def load_spark_alerts():
         spark_alerts_collection
         .find()
         .sort("created_at", -1)
-        .limit(500)
+        .limit(300)
     )
 
     if not data:
@@ -148,81 +148,9 @@ def load_spark_cycles():
 
 
 @st.cache_data(ttl=10)
-def load_weather_data():
+def load_ml_metrics():
     data = list(
-        weather_collection
-        .find()
-        .sort("processed_at", -1)
-        .limit(200)
-    )
-
-    if not data:
-        return pd.DataFrame()
-
-    df = pd.DataFrame(data)
-
-    if "_id" in df.columns:
-        df["_id"] = df["_id"].astype(str)
-
-    if "processed_at" in df.columns:
-        df["processed_at"] = pd.to_datetime(df["processed_at"], errors="coerce")
-
-    return df.sort_values("processed_at")
-
-
-@st.cache_data(ttl=10)
-def load_rss_data():
-    data = list(
-        rss_collection
-        .find()
-        .sort("processed_at", -1)
-        .limit(200)
-    )
-
-    if not data:
-        return pd.DataFrame()
-
-    df = pd.DataFrame(data)
-
-    if "_id" in df.columns:
-        df["_id"] = df["_id"].astype(str)
-
-    if "processed_at" in df.columns:
-        df["processed_at"] = pd.to_datetime(df["processed_at"], errors="coerce")
-
-    return df.sort_values("processed_at")
-
-
-@st.cache_data(ttl=10)
-def load_data_quality_reports():
-    data = list(
-        data_quality_collection
-        .find()
-        .sort("cycle_id", -1)
-        .limit(100)
-    )
-
-    if not data:
-        return pd.DataFrame()
-
-    df = pd.DataFrame(data)
-
-    if "_id" in df.columns:
-        df["_id"] = df["_id"].astype(str)
-
-    if "cycle_id" in df.columns:
-        df["cycle_id"] = pd.to_numeric(df["cycle_id"], errors="coerce")
-
-    if "processed_at" in df.columns:
-        df["processed_at"] = pd.to_datetime(df["processed_at"], errors="coerce")
-
-    return df.sort_values("cycle_id")
-
-
-@st.cache_data(ttl=10)
-def load_data_quality_alerts():
-    data = list(
-        data_quality_alerts_collection
+        ml_metrics_collection
         .find()
         .sort("created_at", -1)
         .limit(300)
@@ -236,21 +164,19 @@ def load_data_quality_alerts():
     if "_id" in df.columns:
         df["_id"] = df["_id"].astype(str)
 
-    if "cycle_id" in df.columns:
-        df["cycle_id"] = pd.to_numeric(df["cycle_id"], errors="coerce")
-
-    if "created_at" in df.columns:
-        df["created_at"] = pd.to_datetime(df["created_at"], errors="coerce")
+    for col in ["created_at", "updated_at"]:
+        if col in df.columns:
+            df[col] = pd.to_datetime(df[col], errors="coerce")
 
     return df
 
 
 @st.cache_data(ttl=10)
-def load_bias_reports():
+def load_ml_predictions():
     data = list(
-        bias_collection
+        ml_predictions_collection
         .find()
-        .sort("processed_at", -1)
+        .sort("prediction_generated_at", -1)
         .limit(1000)
     )
 
@@ -262,11 +188,95 @@ def load_bias_reports():
     if "_id" in df.columns:
         df["_id"] = df["_id"].astype(str)
 
+    if "prediction_generated_at" in df.columns:
+        df["prediction_generated_at"] = pd.to_datetime(
+            df["prediction_generated_at"],
+            errors="coerce",
+        )
+
+    if "predicted_cycle_id" in df.columns:
+        df["predicted_cycle_id"] = pd.to_numeric(
+            df["predicted_cycle_id"],
+            errors="coerce",
+        )
+
+    if "based_on_cycle_id" in df.columns:
+        df["based_on_cycle_id"] = pd.to_numeric(
+            df["based_on_cycle_id"],
+            errors="coerce",
+        )
+
+    return df
+
+
+@st.cache_data(ttl=10)
+def load_ml_comparisons():
+    data = list(
+        ml_comparisons_collection
+        .find()
+        .sort("compared_at", -1)
+        .limit(1000)
+    )
+
+    if not data:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(data)
+
+    if "_id" in df.columns:
+        df["_id"] = df["_id"].astype(str)
+
+    if "compared_at" in df.columns:
+        df["compared_at"] = pd.to_datetime(df["compared_at"], errors="coerce")
+
     if "cycle_id" in df.columns:
         df["cycle_id"] = pd.to_numeric(df["cycle_id"], errors="coerce")
 
-    if "processed_at" in df.columns:
-        df["processed_at"] = pd.to_datetime(df["processed_at"], errors="coerce")
+    return df
+
+
+@st.cache_data(ttl=10)
+def load_nlp_reports():
+    data = list(
+        nlp_reports_collection
+        .find()
+        .sort("analyzed_at", -1)
+        .limit(300)
+    )
+
+    if not data:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(data)
+
+    if "_id" in df.columns:
+        df["_id"] = df["_id"].astype(str)
+
+    if "analyzed_at" in df.columns:
+        df["analyzed_at"] = pd.to_datetime(df["analyzed_at"], errors="coerce")
+
+    return df
+
+
+@st.cache_data(ttl=10)
+def load_nlp_metrics():
+    data = list(
+        nlp_metrics_collection
+        .find()
+        .sort("updated_at", -1)
+        .limit(50)
+    )
+
+    if not data:
+        return pd.DataFrame()
+
+    df = pd.DataFrame(data)
+
+    if "_id" in df.columns:
+        df["_id"] = df["_id"].astype(str)
+
+    if "updated_at" in df.columns:
+        df["updated_at"] = pd.to_datetime(df["updated_at"], errors="coerce")
 
     return df
 
@@ -274,11 +284,13 @@ def load_bias_reports():
 district_df = load_spark_district_data()
 alerts_df = load_spark_alerts()
 cycles_df = load_spark_cycles()
-weather_df = load_weather_data()
-rss_df = load_rss_data()
-quality_df = load_data_quality_reports()
-quality_alerts_df = load_data_quality_alerts()
-bias_df = load_bias_reports()
+
+ml_metrics_df = load_ml_metrics()
+ml_predictions_df = load_ml_predictions()
+ml_comparisons_df = load_ml_comparisons()
+
+nlp_reports_df = load_nlp_reports()
+nlp_metrics_df = load_nlp_metrics()
 
 
 # ============================================================
@@ -293,7 +305,8 @@ if district_df.empty:
     st.info(
         "Check logs with:\n\n"
         "`sudo docker logs -f spark-streaming-job`\n\n"
-        "`sudo docker logs -f tetouan-simulator`"
+        "`sudo docker logs -f tetouan-simulator`\n\n"
+        "`sudo docker logs -f analytics-job`"
     )
 
     st.stop()
@@ -401,19 +414,33 @@ fig_map = px.scatter_mapbox(
         "latitude": False,
         "longitude": False,
     },
-    zoom=11,
-    height=600,
+    zoom=12.5,
+    height=700,
     title=f"Tetouan Energy Consumption Map - Cycle {selected_cycle}",
 )
 
-fig_map.update_layout(mapbox_style="open-street-map")
-fig_map.update_layout(margin={"r": 0, "t": 40, "l": 0, "b": 0})
+fig_map.update_layout(
+    mapbox_style="open-street-map",
+    mapbox=dict(
+        center=dict(
+            lat=35.5700,
+            lon=-5.3700,
+        ),
+        zoom=12.5,
+    ),
+    margin={
+        "r": 0,
+        "t": 40,
+        "l": 0,
+        "b": 0,
+    },
+)
 
 st.plotly_chart(fig_map, use_container_width=True)
 
 
 # ============================================================
-# Bar Chart by District
+# Energy Consumption by District
 # ============================================================
 
 st.subheader("Energy Consumption by District")
@@ -437,121 +464,262 @@ st.plotly_chart(fig_bar, use_container_width=True)
 
 
 # ============================================================
-# Heatmap by Time / Hour
+# Real-Time Consumption Grid Heatmap
 # ============================================================
 
-st.subheader("Consumption Heatmap by Time")
+st.subheader("Real-Time Consumption Grid")
 
 heatmap_df = history_df.copy()
 
-if "processed_at" in heatmap_df.columns:
+if "processed_at" not in heatmap_df.columns:
+    st.warning("No processed_at column found for real-time heatmap.")
+
+else:
     heatmap_df["processed_at"] = pd.to_datetime(
         heatmap_df["processed_at"],
-        errors="coerce"
+        errors="coerce",
     )
 
     heatmap_df = heatmap_df.dropna(subset=["processed_at"])
 
     if heatmap_df.empty:
         st.warning("No valid timestamp values found for the heatmap.")
+
     else:
-        heatmap_df["time_label"] = heatmap_df["processed_at"].dt.strftime(
-            "%Y-%m-%d %H:%M"
+        max_points = st.slider(
+            "Number of recent aggregation points to display",
+            min_value=20,
+            max_value=300,
+            value=100,
+            step=20,
         )
 
-        heatmap_pivot_df = (
+        heatmap_df = heatmap_df.sort_values("processed_at").tail(max_points)
+
+        heatmap_df["time_bucket"] = heatmap_df["processed_at"].dt.floor("min")
+        heatmap_df["time_label"] = heatmap_df["time_bucket"].dt.strftime("%H:%M")
+
+        heatmap_grouped_df = (
             heatmap_df
-            .groupby(["time_label", "district"], as_index=False)
+            .groupby(["district", "time_label"], as_index=False)
             .agg(
                 total_energy_consumption=("total_energy_consumption", "sum")
             )
         )
 
-        fig_heatmap = px.density_heatmap(
-            heatmap_pivot_df,
-            x="time_label",
-            y="district",
-            z="total_energy_consumption",
-            title="Energy Consumption Heatmap by Time and District",
-            labels={
-                "time_label": "Time",
-                "district": "District",
-                "total_energy_consumption": "Consumption kWh",
-            },
-            color_continuous_scale=[
-                [0.0, "green"],
-                [0.5, "yellow"],
-                [1.0, "red"],
-            ],
+        heatmap_pivot = heatmap_grouped_df.pivot(
+            index="district",
+            columns="time_label",
+            values="total_energy_consumption",
+        )
+
+        heatmap_pivot = heatmap_pivot.fillna(0)
+
+        fig_heatmap = go.Figure(
+            data=go.Heatmap(
+                z=heatmap_pivot.values,
+                x=heatmap_pivot.columns,
+                y=heatmap_pivot.index,
+                colorscale=[
+                    [0.0, "green"],
+                    [0.5, "yellow"],
+                    [1.0, "red"],
+                ],
+                colorbar=dict(
+                    title="kWh"
+                ),
+                hovertemplate=(
+                    "Time: %{x}<br>"
+                    "District: %{y}<br>"
+                    "Consumption: %{z:.2f} kWh"
+                    "<extra></extra>"
+                ),
+                xgap=2,
+                ygap=2,
+            )
         )
 
         fig_heatmap.update_layout(
-            xaxis_tickangle=-45,
-            coloraxis_colorbar=dict(
-                title="kWh"
-            )
+            title="Real-Time Energy Consumption Grid by District",
+            xaxis_title="Time",
+            yaxis_title="District",
+            height=700,
+            xaxis=dict(
+                tickangle=-45,
+                tickmode="auto",
+                nticks=12,
+                showgrid=True,
+                gridcolor="lightgray",
+                side="bottom",
+            ),
+            yaxis=dict(
+                showgrid=True,
+                gridcolor="lightgray",
+                autorange="reversed",
+            ),
+            plot_bgcolor="white",
         )
 
         st.plotly_chart(fig_heatmap, use_container_width=True)
 
+
+# ============================================================
+# Real Consumption vs Best ML Model Prediction
+# ============================================================
+
+st.subheader("Real Consumption vs Best ML Model Prediction - Section F")
+
+if ml_comparisons_df.empty:
+    st.info(
+        "No ML prediction comparison available yet. "
+        "This section appears after the predicted cycle becomes a real completed cycle."
+    )
+
+    if not ml_predictions_df.empty:
+        latest_predicted_cycle = int(ml_predictions_df["predicted_cycle_id"].max())
+
+        latest_predictions = ml_predictions_df[
+            ml_predictions_df["predicted_cycle_id"] == latest_predicted_cycle
+        ].copy()
+
+        st.info(
+            f"Next-cycle predictions are already available for cycle "
+            f"{latest_predicted_cycle}, but real values for this cycle are not available yet."
+        )
+
+        fig_pending_predictions = px.bar(
+            latest_predictions.sort_values("predicted_consumption", ascending=False),
+            x="district",
+            y="predicted_consumption",
+            color="zone_type",
+            title=f"Best Model Predictions for Future Cycle {latest_predicted_cycle}",
+            labels={
+                "district": "District",
+                "predicted_consumption": "Predicted Consumption kWh",
+                "zone_type": "Zone Type",
+            },
+        )
+
+        fig_pending_predictions.update_layout(xaxis_tickangle=-45)
+
+        st.plotly_chart(fig_pending_predictions, use_container_width=True)
+
+        pending_columns = [
+            "predicted_cycle_id",
+            "based_on_cycle_id",
+            "district",
+            "zone_type",
+            "predicted_consumption",
+            "latest_real_consumption",
+            "avg_voltage",
+            "avg_current",
+            "total_meters",
+            "prediction_generated_at",
+        ]
+
+        existing_pending_columns = [
+            col for col in pending_columns
+            if col in latest_predictions.columns
+        ]
+
+        st.dataframe(
+            latest_predictions[existing_pending_columns],
+            use_container_width=True,
+        )
+
 else:
-    st.warning("No processed_at column found for time-based heatmap.")
-
-
-# ============================================================
-# Real Consumption vs Simple Prediction
-# ============================================================
-
-st.subheader("Real Consumption vs Simple Prediction")
-
-prediction_district = st.selectbox(
-    "Select district for prediction curve",
-    available_districts,
-)
-
-prediction_df = district_df[district_df["district"] == prediction_district].copy()
-prediction_df = prediction_df.sort_values("cycle_id")
-
-prediction_df["real_consumption"] = prediction_df["total_energy_consumption"]
-
-prediction_df["predicted_consumption"] = (
-    prediction_df["real_consumption"]
-    .rolling(window=3, min_periods=1)
-    .mean()
-    .shift(1)
-)
-
-prediction_df["predicted_consumption"] = prediction_df["predicted_consumption"].fillna(
-    prediction_df["real_consumption"]
-)
-
-fig_prediction = go.Figure()
-
-fig_prediction.add_trace(
-    go.Scatter(
-        x=prediction_df["cycle_id"],
-        y=prediction_df["real_consumption"],
-        mode="lines+markers",
-        name="Real Consumption",
+    comparison_districts = sorted(
+        ml_comparisons_df["district"]
+        .dropna()
+        .unique()
+        .tolist()
     )
-)
 
-fig_prediction.add_trace(
-    go.Scatter(
-        x=prediction_df["cycle_id"],
-        y=prediction_df["predicted_consumption"],
-        mode="lines+markers",
-        name="Predicted Consumption",
-    )
-)
+    if not comparison_districts:
+        st.info("No district available in ML comparison data.")
 
-fig_prediction.update_layout(
-    title=f"Real vs Predicted Consumption - {prediction_district}",
-    xaxis_title="Cycle ID",
-    yaxis_title="Energy Consumption kWh",
-)
+    else:
+        selected_ml_district = st.selectbox(
+            "Select district for best model prediction comparison",
+            comparison_districts,
+            key="best_model_prediction_district",
+        )
 
-st.plotly_chart(fig_prediction, use_container_width=True)
+        comparison_df = ml_comparisons_df[
+            ml_comparisons_df["district"] == selected_ml_district
+        ].copy()
+
+        comparison_df = comparison_df.sort_values("cycle_id")
+
+        fig_best_model_prediction = go.Figure()
+
+        fig_best_model_prediction.add_trace(
+            go.Scatter(
+                x=comparison_df["cycle_id"],
+                y=comparison_df["actual_consumption"],
+                mode="lines+markers",
+                name="Real Consumption",
+            )
+        )
+
+        fig_best_model_prediction.add_trace(
+            go.Scatter(
+                x=comparison_df["cycle_id"],
+                y=comparison_df["predicted_consumption"],
+                mode="lines+markers",
+                name="Best ML Model Prediction",
+            )
+        )
+
+        fig_best_model_prediction.update_layout(
+            title=f"Real vs Best ML Model Prediction - {selected_ml_district}",
+            xaxis_title="Cycle",
+            yaxis_title="Energy Consumption kWh",
+        )
+
+        st.plotly_chart(fig_best_model_prediction, use_container_width=True)
+
+        latest_error_df = comparison_df.tail(1)
+
+        if not latest_error_df.empty:
+            latest_error = latest_error_df.iloc[0]
+
+            ecol1, ecol2, ecol3 = st.columns(3)
+
+            ecol1.metric(
+                "Absolute Error",
+                f"{latest_error.get('absolute_error', 0):.2f} kWh"
+            )
+
+            ecol2.metric(
+                "Percentage Error",
+                f"{latest_error.get('percentage_error', 0):.2f} %"
+            )
+
+            ecol3.metric(
+                "Compared Cycle",
+                int(latest_error.get("cycle_id", 0))
+            )
+
+        comparison_columns = [
+            "cycle_id",
+            "district",
+            "actual_consumption",
+            "predicted_consumption",
+            "absolute_error",
+            "percentage_error",
+            "compared_at",
+        ]
+
+        existing_comparison_columns = [
+            col for col in comparison_columns
+            if col in comparison_df.columns
+        ]
+
+        st.dataframe(
+            comparison_df[existing_comparison_columns],
+            use_container_width=True,
+        )
 
 
 # ============================================================
@@ -628,174 +796,222 @@ st.plotly_chart(fig_zone, use_container_width=True)
 
 
 # ============================================================
-# Weather Data Section
+# ML Model Comparison
 # ============================================================
 
-st.subheader("Weather Data")
+st.subheader("ML Model Comparison - Section D")
 
-if weather_df.empty:
-    st.info("No weather data found yet.")
-else:
-    latest_weather = weather_df.tail(1).iloc[0]
-
-    wcol1, wcol2, wcol3, wcol4 = st.columns(4)
-
-    wcol1.metric("Temperature", f"{latest_weather.get('temperature', 0):.2f} °C")
-    wcol2.metric("Humidity", f"{latest_weather.get('humidity', 0):.2f} %")
-    wcol3.metric("Cloudiness", f"{latest_weather.get('cloudiness', 0):.2f} %")
-    wcol4.metric("Wind Speed", f"{latest_weather.get('wind_speed', 0):.2f} km/h")
-
-    fig_weather = px.line(
-        weather_df,
-        x="processed_at",
-        y="temperature",
-        title="Temperature Evolution",
-        labels={
-            "processed_at": "Time",
-            "temperature": "Temperature °C",
-        },
+if ml_metrics_df.empty:
+    st.info(
+        "No ML metrics found yet. Wait until analytics-job has enough data. "
+        "Minimum is usually 2 completed cycles."
     )
-
-    st.plotly_chart(fig_weather, use_container_width=True)
-
-    with st.expander("Latest Weather Records"):
-        st.dataframe(weather_df.tail(20), use_container_width=True)
-
-
-# ============================================================
-# RSS / Industrial News Section
-# ============================================================
-
-st.subheader("RSS / Technical News")
-
-if rss_df.empty:
-    st.info("No RSS / industrial news data found yet.")
 else:
-    latest_news = rss_df.sort_values("processed_at", ascending=False).head(10)
+    metrics_display = ml_metrics_df.copy()
 
-    for _, row in latest_news.iterrows():
-        st.markdown(
-            f"""
-            **{row.get('title', 'No title')}**  
-            District: `{row.get('district', 'unknown')}` | 
-            Category: `{row.get('category', 'unknown')}` | 
-            Severity: `{row.get('severity', 'unknown')}`  
-            {row.get('description', '')}
-            """
-        )
+    if "task" in metrics_display.columns:
+        metrics_display = metrics_display[
+            metrics_display["task"] == "energy_consumption_regression"
+        ].copy()
 
-    with st.expander("All RSS Records"):
-        st.dataframe(rss_df.tail(50), use_container_width=True)
-
-
-# ============================================================
-# Data Quality Framework
-# ============================================================
-
-st.subheader("Data Quality Framework")
-
-if quality_df.empty:
-    st.info("No data quality reports found yet.")
-else:
-    current_quality = quality_df[quality_df["cycle_id"] == selected_cycle]
-
-    if current_quality.empty:
-        latest_quality = quality_df.sort_values("cycle_id").tail(1).iloc[0]
+    if metrics_display.empty:
+        st.info("No regression model metrics found yet.")
     else:
-        latest_quality = current_quality.iloc[0]
-
-    qcol1, qcol2, qcol3, qcol4, qcol5 = st.columns(5)
-
-    qcol1.metric(
-        "Quality Score",
-        f"{latest_quality.get('quality_score', 0):.2f} %"
-    )
-
-    qcol2.metric(
-        "Total Records",
-        f"{int(latest_quality.get('total_records', 0)):,}"
-    )
-
-    qcol3.metric(
-        "Invalid Records",
-        f"{int(latest_quality.get('invalid_records_count', 0)):,}"
-    )
-
-    qcol4.metric(
-        "Duplicates",
-        f"{int(latest_quality.get('duplicate_count', 0)):,}"
-    )
-
-    qcol5.metric(
-        "Status",
-        str(latest_quality.get("quality_status", "unknown"))
-    )
-
-    fig_quality = px.line(
-        quality_df.sort_values("cycle_id"),
-        x="cycle_id",
-        y="quality_score",
-        title="Data Quality Score by Cycle",
-        labels={
-            "cycle_id": "Cycle",
-            "quality_score": "Quality Score %",
-        },
-    )
-
-    st.plotly_chart(fig_quality, use_container_width=True)
-
-    if not quality_alerts_df.empty:
-        cycle_quality_alerts = quality_alerts_df[
-            quality_alerts_df["cycle_id"] == selected_cycle
+        columns = [
+            "model_name",
+            "mae",
+            "rmse",
+            "r2_score",
+            "training_time_seconds",
+            "inference_time_seconds",
+            "train_rows",
+            "test_rows",
+            "created_at",
         ]
 
-        if cycle_quality_alerts.empty:
-            st.success("No data quality alert detected for this cycle.")
-        else:
-            st.warning("Data quality alerts detected:")
-            st.dataframe(cycle_quality_alerts, use_container_width=True)
+        existing_columns = [
+            col for col in columns
+            if col in metrics_display.columns
+        ]
 
-    with st.expander("Data Quality Reports"):
-        st.dataframe(quality_df, use_container_width=True)
+        st.dataframe(
+            metrics_display[existing_columns],
+            use_container_width=True,
+        )
 
-
-# ============================================================
-# Bias Report
-# ============================================================
-
-st.subheader("Bias / Distribution Analysis")
-
-if bias_df.empty:
-    st.info("No bias reports found yet.")
-else:
-    cycle_bias_df = bias_df[bias_df["cycle_id"] == selected_cycle].copy()
-
-    if cycle_bias_df.empty:
-        st.info("No bias report for selected cycle yet.")
-    else:
-        fig_bias = px.bar(
-            cycle_bias_df.sort_values("meter_share_percent", ascending=False),
-            x="district",
-            y="meter_share_percent",
-            color="zone_type",
-            title=f"Meter Share by District - Cycle {selected_cycle}",
+        fig_rmse = px.bar(
+            metrics_display,
+            x="model_name",
+            y="rmse",
+            title="Model Comparison by RMSE",
             labels={
-                "district": "District",
-                "meter_share_percent": "Meter Share %",
-                "zone_type": "Zone Type",
+                "model_name": "Model",
+                "rmse": "RMSE",
             },
         )
 
-        fig_bias.update_layout(xaxis_tickangle=-45)
+        st.plotly_chart(fig_rmse, use_container_width=True)
 
-        st.plotly_chart(fig_bias, use_container_width=True)
+        fig_r2 = px.bar(
+            metrics_display,
+            x="model_name",
+            y="r2_score",
+            title="Model Comparison by R² Score",
+            labels={
+                "model_name": "Model",
+                "r2_score": "R² Score",
+            },
+        )
 
-        with st.expander("Bias Report Table"):
-            st.dataframe(cycle_bias_df, use_container_width=True)
+        st.plotly_chart(fig_r2, use_container_width=True)
 
 
 # ============================================================
-# Tables
+# ML Next Cycle Predictions
+# ============================================================
+
+st.subheader("Next Cycle ML Predictions")
+
+if ml_predictions_df.empty:
+    st.info(
+        "No next-cycle predictions found yet. "
+        "Wait until analytics-job trains the ML models."
+    )
+else:
+    latest_predicted_cycle = int(ml_predictions_df["predicted_cycle_id"].max())
+
+    latest_predictions = ml_predictions_df[
+        ml_predictions_df["predicted_cycle_id"] == latest_predicted_cycle
+    ].copy()
+
+    st.info(f"Predictions for next cycle: {latest_predicted_cycle}")
+
+    fig_next_pred = px.bar(
+        latest_predictions.sort_values("predicted_consumption", ascending=False),
+        x="district",
+        y="predicted_consumption",
+        color="zone_type",
+        title=f"Predicted Consumption by District - Cycle {latest_predicted_cycle}",
+        labels={
+            "district": "District",
+            "predicted_consumption": "Predicted Consumption kWh",
+            "zone_type": "Zone Type",
+        },
+    )
+
+    fig_next_pred.update_layout(xaxis_tickangle=-45)
+
+    st.plotly_chart(fig_next_pred, use_container_width=True)
+
+    pred_columns = [
+        "predicted_cycle_id",
+        "based_on_cycle_id",
+        "district",
+        "zone_type",
+        "predicted_consumption",
+        "latest_real_consumption",
+        "avg_voltage",
+        "avg_current",
+        "total_meters",
+        "prediction_generated_at",
+    ]
+
+    existing_pred_columns = [
+        col for col in pred_columns
+        if col in latest_predictions.columns
+    ]
+
+    st.dataframe(
+        latest_predictions[existing_pred_columns],
+        use_container_width=True,
+    )
+
+
+# ============================================================
+# NLP Technical Reports
+# ============================================================
+
+st.subheader("NLP Technical Reports Analysis - Section B")
+
+if nlp_metrics_df.empty:
+    st.info("No NLP metrics found yet.")
+else:
+    latest_nlp_metric = nlp_metrics_df.head(1).iloc[0]
+
+    ncol1, ncol2, ncol3, ncol4 = st.columns(4)
+
+    ncol1.metric(
+        "NLP Model",
+        str(latest_nlp_metric.get("model_name", "unknown")),
+    )
+
+    ncol2.metric(
+        "Accuracy",
+        f"{float(latest_nlp_metric.get('accuracy', 0)):.2f}",
+    )
+
+    ncol3.metric(
+        "F1 Score",
+        f"{float(latest_nlp_metric.get('f1_score', 0)):.2f}",
+    )
+
+    ncol4.metric(
+        "Rows",
+        f"{int(latest_nlp_metric.get('total_rows', 0))}",
+    )
+
+if nlp_reports_df.empty:
+    st.info(
+        "No NLP reports found yet. Wait until rss-producer generates enough messages "
+        "and analytics-job trains the NLP model."
+    )
+else:
+    latest_nlp = nlp_reports_df.head(20)
+
+    for _, row in latest_nlp.iterrows():
+        correlated = bool(row.get("correlated_with_physical_anomaly", False))
+        risk_score = float(row.get("risk_score", 0))
+
+        message = (
+            f"{row.get('district')} | "
+            f"{row.get('predicted_category')} | "
+            f"Risk={risk_score:.2f} | "
+            f"{row.get('title')}"
+        )
+
+        if correlated:
+            st.warning(message)
+        else:
+            st.info(message)
+
+    with st.expander("NLP Reports Table"):
+        nlp_columns = [
+            "district",
+            "title",
+            "original_category",
+            "predicted_category",
+            "severity",
+            "risk_score",
+            "correlated_with_physical_anomaly",
+            "latest_avg_voltage",
+            "latest_voltage_drop_count",
+            "latest_district_status",
+            "analyzed_at",
+        ]
+
+        existing_nlp_columns = [
+            col for col in nlp_columns
+            if col in nlp_reports_df.columns
+        ]
+
+        st.dataframe(
+            nlp_reports_df[existing_nlp_columns],
+            use_container_width=True,
+        )
+
+
+# ============================================================
+# Spark District Aggregations Table
 # ============================================================
 
 st.subheader("Spark District Aggregations")
@@ -836,6 +1052,6 @@ with st.expander("Spark Cycle Metadata"):
 
 st.caption(
     f"Auto-refresh every {refresh_seconds} seconds. "
-    f"Source: Spark Structured Streaming → MongoDB. "
+    f"Source: Spark Structured Streaming → MongoDB → Analytics. "
     f"MongoDB: {MONGO_URI} | Database: {DB_NAME}"
 )

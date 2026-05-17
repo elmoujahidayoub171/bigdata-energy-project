@@ -141,12 +141,28 @@ services:
     networks:
       - energy-net
 
+  analytics-job:
+    build: ./analytics_job
+    container_name: analytics-job
+    depends_on:
+      - mongodb
+      - spark-streaming-job
+    environment:
+      MONGO_URI: mongodb://mongodb:27017/
+      DB_NAME: energy_project
+      ANALYTICS_INTERVAL_SECONDS: 120
+      MIN_ML_ROWS: 36
+      MIN_NLP_ROWS: 10
+    networks:
+      - energy-net
+
   dashboard:
     build: ./dashboard
     container_name: energy-dashboard
     depends_on:
       - mongodb
       - spark-streaming-job
+      - analytics-job
     ports:
       - "8501:8501"
     environment:
